@@ -15,13 +15,11 @@
 ## Scripts to reproduce my development environment on a new machine
 
 - [MacOS](./scripts/macos)
-- [NixOS](./scripts/nixos)
 - [Ubuntu](./scripts/ubuntu)
 - [WSL2](./scripts/wsl2)
 
 ## AI configurations
 
-- [codex](https://github.com/openai/codex) - [Source](./codex)
 - [pi](https://github.com/badlogic/pi-mono/tree/main/packages/coding-agent) - [Source](./pi)
   - inspire - [Source](./pi/agent/extensions/inspire.ts)
   - lsp - [Source](./pi/agent/extensions/lsp)
