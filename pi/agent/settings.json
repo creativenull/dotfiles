@@ -23,7 +23,7 @@
     "openrouter/deepseek/deepseek-v4.1-flash-1017",
     "openrouter/google/gemini-3.8-flash",
     "openrouter/moonshotai/kimi-k3.1-pro",
-    "openrouter/openrouter/free",
+    "openrouter/particle-ai/particle-1:free",
     "openrouter/z-ai/glm-5.3",
     "openrouter/z-ai/glm-5.3-flash"
   ],
