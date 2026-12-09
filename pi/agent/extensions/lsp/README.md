@@ -7,7 +7,7 @@ Connect to LSP (Language Server Protocol) servers and expose real compiler/linte
 - **Real diagnostics** - Get actual compiler errors, type errors, and lint warnings from LSP servers
 - **Multi-language** - Run multiple LSP servers simultaneously (TypeScript, Python, Rust, Lua, etc.)
 - **Standard protocol** - Uses `vscode-languageserver-protocol` for LSP communication
-- **Separate config** - Uses its own `~/.agents/lsp.json` config file
+- **Separate config** - Uses its own `lsp.json` config file (`~/.pi/lsp.json` for global, `.pi/lsp.json` for project-local)
 - **Automatic routing** - Files are automatically routed to the correct LSP server by extension
 
 ## Installation
@@ -28,10 +28,14 @@ The extension reads `lspServers` from a dedicated `lsp.json` config file.
 
 ### Configuration Locations
 
-| Location             | Purpose                                        |
-| -------------------- | ---------------------------------------------- |
-| `~/.agents/lsp.json` | Global configuration (applies to all projects) |
-| `.agents/lsp.json`   | Project-local configuration (overrides global) |
+The extension reads `lspServers` from a dedicated `lsp.json` config file, loaded from both levels and merged:
+
+| Location          | Level   | Purpose                                        |
+| ----------------- | ------- | ---------------------------------------------- |
+| `~/.pi/lsp.json`  | Global  | Configuration (applies to all projects)        |
+| `.pi/lsp.json`    | Project | Project-local configuration (overrides global) |
+
+Merge rules: configs are merged by server name. If a server with the same name exists in the project config, it fully replaces the global one (no deep merge of `args`, `env`, etc.).
 
 ### Configuration Schema
 
@@ -53,7 +57,7 @@ The extension reads `lspServers` from a dedicated `lsp.json` config file.
 ### Example Configuration
 
 ```jsonc
-// ~/.agents/lsp.json
+// ~/.pi/lsp.json
 {
   "lspServers": {
     "typescript": {
@@ -188,7 +192,7 @@ The extension automatically maps file extensions to LSP language IDs. Common map
 
 ## How It Works
 
-1. **Startup**: Reads `lspServers` from `~/.agents/lsp.json`, spawns each server as a child process
+1. **Startup**: Reads `lspServers` from `~/.pi/lsp.json` plus project-local `.pi/lsp.json`, spawns each server as a child process
 2. **Initialize**: Performs the LSP `initialize` handshake using `vscode-languageserver-protocol`
 3. **On tool call**: When `lsp_diagnostics` is called:
    - Finds the right server by file extension
@@ -209,7 +213,7 @@ The extension automatically maps file extensions to LSP language IDs. Common map
 ### No diagnostics returned
 
 1. Run `/lsp` to check server status
-2. Ensure the file extension is in the server's `extensions` list in `~/.agents/lsp.json`
+2. Ensure the file extension is in the server's `extensions` list in your `lsp.json` (see [Configuration Locations](#configuration-locations))
 3. Some servers need time to index the workspace - try again after a few seconds
 
 ### View server status

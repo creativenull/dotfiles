@@ -110,7 +110,7 @@ export default function lspExtension(pi: ExtensionAPI): void {
 
       if (servers.length === 0) {
         ctx.ui.notify(
-          'No LSP servers configured. Add "lspServers" to ~/.agents/lsp.json',
+          'No LSP servers configured. Add "lspServers" to ~/.pi/lsp.json',
           'info',
         );
         return;
