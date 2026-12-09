@@ -79,10 +79,34 @@ Merge rules: configs are merged by server name. If a server with the same name e
       "command": "rust-analyzer",
       "args": [],
       "extensions": ["rs"]
+    },
+    "php": {
+      // Run through mise so the version pinned in .mise.toml is used
+      "command": "mise",
+      "args": ["exec", "--", "intelephense", "--stdio"],
+      "extensions": ["php"]
     }
   }
 }
 ```
+
+### Servers Managed by mise
+
+If you install language servers with [mise](https://mise.jdx.dev/) (e.g. `mise use npm:intelephense`), they may not be on your `PATH` when Pi spawns them. Run the server through `mise exec`:
+
+```jsonc
+{
+  "lspServers": {
+    "php": {
+      "command": "mise",
+      "args": ["exec", "--", "intelephense", "--stdio"],
+      "extensions": ["php"]
+    }
+  }
+}
+```
+
+This works for any mise-managed tool, e.g. `["exec", "--", "typescript-language-server", "--stdio"]`.
 
 ### Environment Variable Expansion
 
@@ -186,9 +210,11 @@ The extension automatically maps file extensions to LSP language IDs. Common map
 | Lua                   | `lua-language-server`        | See [LuaLS](https://luals.github.io/)        |
 | C/C++                 | `clangd`                     | `brew install clangd` or system package      |
 | Ruby                  | `solargraph`                 | `gem install solargraph`                     |
-| PHP                   | `intelephense`               | `npm i -g intelephense`                      |
+| PHP                   | `intelephense`               | `npm i -g intelephense` or `mise use npm:intelephense` |
 | Vue                   | `vue-language-server`        | `npm i -g @vue/language-server`              |
 | Svelte                | `svelteserver`               | `npm i -g svelte-language-server`            |
+
+Tools installed with mise aren't automatically on the `PATH` Pi uses when spawning servers — see [Servers Managed by mise](#servers-managed-by-mise) for how to configure those.
 
 ## How It Works
 
