@@ -7,6 +7,12 @@ export interface LspServerConfig {
   env?: Record<string, string>
   initializationOptions?: Record<string, unknown>
   disabled?: boolean
+  /**
+   * Name of another configured server that should answer this server's
+   * `tsserver/request` notifications. Used for servers that depend on a
+   * tsserver-backed server (e.g. `vue-language-server` hybrid mode).
+   */
+  forwardTsserverRequestsTo?: string
 }
 
 export interface LspConfig {

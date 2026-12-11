@@ -71,6 +71,7 @@ const EXTENSION_TO_LANGUAGE: Record<string, string> = {
 export class LspManager {
   private servers = new Map<string, LspClient>();
   private extensionMap = new Map<string, string>();
+  private forwardTargets = new Map<LspClient, LspClient>();
 
   async startAll(
     configs: Record<string, LspServerConfig>,
@@ -101,7 +102,80 @@ export class LspManager {
       }
     }
 
+    this.wireTsserverForwarding();
+
     return { started, failed };
+  }
+
+  /**
+   * Wire up forwarding of `tsserver/request` notifications for servers that
+   * depend on a tsserver-backed server (e.g. vue-language-server hybrid mode).
+   */
+  private wireTsserverForwarding(): void {
+    for (const client of this.servers.values()) {
+      const targetName = client.config.forwardTsserverRequestsTo;
+      if (!targetName)
+        continue;
+
+      const target = this.servers.get(targetName);
+      if (!target) {
+        console.error(
+          `LSP server '${client.name}': 'forwardTsserverRequestsTo' references unknown server '${targetName}'`,
+        );
+        continue;
+      }
+
+      this.forwardTargets.set(client, target);
+      client.onTsserverRequest = (id, command, args) => {
+        void this.forwardTsserverRequest(client, target, id, command, args);
+      };
+    }
+  }
+
+  private async forwardTsserverRequest(
+    from: LspClient,
+    to: LspClient,
+    id: number,
+    command: string,
+    args: unknown,
+  ): Promise<void> {
+    try {
+      const result = await to.executeCommand('typescript.tsserverRequest', [
+        command,
+        args,
+      ]);
+      const body
+        = result && typeof result === 'object' && 'body' in result
+          ? (result as { body?: unknown }).body
+          : result;
+      from.sendTsserverResponse(id, body);
+    }
+    catch {
+      from.sendTsserverResponse(id, undefined);
+    }
+  }
+
+  /** Open/update a document in the server's forwarding target so the target's tsserver sees current content. */
+  private async mirrorDocument(
+    server: LspClient,
+    uri: string,
+    languageId: string,
+    text: string,
+  ): Promise<void> {
+    const target = this.forwardTargets.get(server);
+    if (!target || target.status !== 'ready')
+      return;
+    try {
+      if (!target.isFileOpen(uri)) {
+        await target.openDocument(uri, languageId, text);
+      }
+      else if (target.getLastContent(uri) !== text) {
+        await target.changeDocument(uri, text);
+      }
+    }
+    catch (err) {
+      console.error(`Failed to mirror document to '${target.name}':`, err);
+    }
   }
 
   async stopAll(): Promise<void> {
@@ -111,6 +185,7 @@ export class LspManager {
     await Promise.all(promises);
     this.servers.clear();
     this.extensionMap.clear();
+    this.forwardTargets.clear();
   }
 
   findServerForFile(filePath: string): LspClient | undefined {
@@ -148,6 +223,7 @@ export class LspManager {
 
       if (!server.isFileOpen(uri)) {
         const diagPromise = server.waitForDiagnostics(uri);
+        await this.mirrorDocument(server, uri, languageId, text);
         await server.openDocument(uri, languageId, text);
         const diagnostics = await diagPromise;
         return { server: server.name, filePath, diagnostics };
@@ -156,6 +232,7 @@ export class LspManager {
       const lastContent = server.getLastContent(uri);
       if (lastContent !== text) {
         const diagPromise = server.waitForDiagnostics(uri);
+        await this.mirrorDocument(server, uri, languageId, text);
         await server.changeDocument(uri, text);
         const diagnostics = await diagPromise;
         return { server: server.name, filePath, diagnostics };

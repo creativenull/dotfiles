@@ -43,21 +43,35 @@ Merge rules: configs are merged by server name. If a server with the same name e
 {
   "lspServers": {
     "<name>": {
-      "command": "server-command", // Required: LSP server executable
-      "args": ["--stdio"], // Optional: arguments
-      "extensions": ["ts", "js"], // Required: file extensions this server handles
-      "env": {}, // Optional: environment variables
-      "initializationOptions": {}, // Optional: passed to LSP initialize
-      "disabled": false // Optional: set true to skip this server
+      "command": "server-command",
+      "args": ["--stdio"],
+      "extensions": ["ts", "js"],
+      "env": {},
+      "initializationOptions": {},
+      "forwardTsserverRequestsTo": "typescript",
+      "disabled": false
     }
   }
 }
 ```
 
+Each server entry supports these fields:
+
+| Field                       | Required | Description                                                              |
+| --------------------------- | -------- | ------------------------------------------------------------------------ |
+| `command`                   | Yes      | LSP server executable                                                     |
+| `args`                      | No       | Arguments passed to the executable                                        |
+| `extensions`                | Yes      | File extensions this server handles (non-empty array)                     |
+| `env`                       | No       | Environment variables for the server process                              |
+| `initializationOptions`     | No       | Passed to the LSP `initialize` request                                    |
+| `forwardTsserverRequestsTo` | No       | Forward this server's tsserver requests to another server (see [Vue](#vue-hybrid-mode-servers-that-need-other-servers)) |
+| `disabled`                  | No       | Set `true` to skip this server                                            |
+
 ### Example Configuration
 
+Save this to `~/.pi/lsp.json`:
+
 ```jsonc
-// ~/.pi/lsp.json
 {
   "lspServers": {
     "typescript": {
@@ -81,7 +95,6 @@ Merge rules: configs are merged by server name. If a server with the same name e
       "extensions": ["rs"]
     },
     "php": {
-      // Run through mise so the version pinned in .mise.toml is used
       "command": "mise",
       "args": ["exec", "--", "intelephense", "--stdio"],
       "extensions": ["php"]
@@ -89,6 +102,8 @@ Merge rules: configs are merged by server name. If a server with the same name e
   }
 }
 ```
+
+The `php` server runs through mise so the version pinned in `.mise.toml` is used — see [Servers Managed by mise](#servers-managed-by-mise) below.
 
 ### Servers Managed by mise
 
@@ -107,6 +122,58 @@ If you install language servers with [mise](https://mise.jdx.dev/) (e.g. `mise u
 ```
 
 This works for any mise-managed tool, e.g. `["exec", "--", "typescript-language-server", "--stdio"]`.
+
+### Vue (Hybrid Mode: Servers That Need Other Servers)
+
+Some language servers don't work alone — they depend on another server at runtime. `vue-language-server` is the classic example: in [hybrid mode](https://github.com/vuejs/language-tools/wiki/Neovim) it sends `tsserver/request` notifications and expects the **client** to forward them to a tsserver-backed TypeScript server, which must also have `@vue/typescript-plugin` loaded. Without that wiring, the Vue server falls back to a simple project model and diagnostics become unreliable.
+
+This extension handles the forwarding itself when you set `forwardTsserverRequestsTo` on the dependent server. Configure **both** servers — each needs a reference to the other's setup. Save this to `~/.pi/lsp.json` (or `.pi/lsp.json` in the project):
+
+```jsonc
+{
+  "lspServers": {
+    "typescript": {
+      "command": "typescript-language-server",
+      "args": ["--stdio"],
+      "extensions": ["ts", "tsx", "js", "jsx", "mjs", "cjs"],
+      "initializationOptions": {
+        "plugins": [
+          {
+            "name": "@vue/typescript-plugin",
+            "location": "/absolute/path/to/@vue/language-server",
+            "languages": ["vue"]
+          }
+        ]
+      }
+    },
+    "vue": {
+      "command": "vue-language-server",
+      "args": ["--stdio"],
+      "extensions": ["vue"],
+      "forwardTsserverRequestsTo": "typescript"
+    }
+  }
+}
+```
+
+What each part does:
+
+- The typescript server's `initializationOptions.plugins` loads `@vue/typescript-plugin` into tsserver. The `location` points to the installed `@vue/language-server` package — tsserver resolves `@vue/typescript-plugin` from there, since it's a dependency of it.
+- Do not add `"vue"` to the typescript server's `extensions`: `.vue` files are routed to the vue server, and this extension mirrors them into the typescript server automatically.
+- The vue server's `forwardTsserverRequestsTo` names the typescript server above, so its `tsserver/request` notifications get forwarded there and the responses are sent back.
+
+How to find the `location` path:
+
+- Global install (`npm i -g @vue/language-server`): `$(npm root -g)/@vue/language-server`
+- Project-local install: `<project>/node_modules/@vue/language-server`
+- Via mise (`mise use npm:@vue/language-server`): `$(mise where npm:@vue/language-server)/lib/node_modules/@vue/language-server`
+- Or use env expansion: set `VUE_LANGUAGE_SERVER_PATH` in your environment and use `"location": "${VUE_LANGUAGE_SERVER_PATH}"`
+
+Notes:
+
+- The forwarding target should be a tsserver-backed server: `typescript-language-server` or `vtsls` (both implement the `typescript.tsserverRequest` command). Run `vue-language-server --version` to check you have v3.x.
+- For Vue 2 projects, use `@vue/language-server` `~3.0.x` with a `0` minor version (see the [language-tools wiki](https://github.com/vuejs/language-tools/wiki/Neovim#vue-2-support)).
+- This setup also benefits TypeScript files: with the plugin loaded, `.ts` files importing `.vue` components get proper diagnostics instead of "cannot find module" errors.
 
 ### Environment Variable Expansion
 
@@ -226,7 +293,8 @@ Tools installed with mise aren't automatically on the `PATH` Pi uses when spawni
    - Opens or updates the document in the LSP server
    - Waits for `textDocument/publishDiagnostics` notification
    - Returns formatted diagnostics
-4. **Shutdown**: Gracefully shuts down all servers on session end
+4. **Server-to-server forwarding**: If a server has `forwardTsserverRequestsTo` set (e.g. vue-language-server), its `tsserver/request` notifications are forwarded to the target server via the `typescript.tsserverRequest` command, and documents are mirrored to the target so it sees current content
+5. **Shutdown**: Gracefully shuts down all servers on session end
 
 ## Troubleshooting
 

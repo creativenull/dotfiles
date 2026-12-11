@@ -13,6 +13,7 @@ import {
   DidChangeTextDocumentNotification,
   DidCloseTextDocumentNotification,
   DidOpenTextDocumentNotification,
+  ExecuteCommandRequest,
   ExitNotification,
   InitializedNotification,
   InitializeRequest,
@@ -36,6 +37,12 @@ export class LspClient {
     string,
     Array<(diags: Diagnostic[]) => void>
   >();
+
+  /**
+   * Set by the manager when this server's `tsserver/request` notifications
+   * should be forwarded to another server (e.g. Vue hybrid mode).
+   */
+  onTsserverRequest?: (id: number, command: string, args: unknown) => void;
 
   constructor(name: string, config: LspServerConfig) {
     this.name = name;
@@ -80,6 +87,13 @@ export class LspClient {
     this.connection.onRequest('client/registerCapability', () => null);
     this.connection.onRequest('client/unregisterCapability', () => null);
     this.connection.onRequest('window/showMessageRequest', () => null);
+
+    this.connection.onNotification('tsserver/request', (params: unknown) => {
+      if (!Array.isArray(params) || params.length !== 3)
+        return;
+      const [id, command, args] = params as [number, string, unknown];
+      this.onTsserverRequest?.(id, command, args);
+    });
 
     this.proc.on('exit', (code) => {
       if (this.status !== 'shutdown') {
@@ -192,6 +206,17 @@ export class LspClient {
 
   isFileOpen(uri: string): boolean {
     return this.openFiles.has(uri);
+  }
+
+  async executeCommand(command: string, args?: unknown[]): Promise<unknown> {
+    return await this.connection.sendRequest(ExecuteCommandRequest.type, {
+      command,
+      arguments: args,
+    });
+  }
+
+  sendTsserverResponse(id: number, response: unknown): void {
+    this.connection.sendNotification('tsserver/response', [id, response]);
   }
 
   getLastContent(uri: string): string | undefined {

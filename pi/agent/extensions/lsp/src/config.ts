@@ -18,6 +18,7 @@ function expandConfigEnv(config: LspServerConfig): LspServerConfig {
     args: config.args?.map(expandEnv),
     extensions: config.extensions,
     disabled: config.disabled,
+    forwardTsserverRequestsTo: config.forwardTsserverRequestsTo,
   };
 
   if (config.env) {
@@ -91,6 +92,12 @@ export function validateLspServerConfig(
   }
   if (config.args !== undefined && !Array.isArray(config.args)) {
     return `LSP server '${name}': 'args' must be an array`;
+  }
+  if (
+    config.forwardTsserverRequestsTo !== undefined
+    && typeof config.forwardTsserverRequestsTo !== 'string'
+  ) {
+    return `LSP server '${name}': 'forwardTsserverRequestsTo' must be a string (the name of another server)`;
   }
   if (config.env !== undefined && typeof config.env !== 'object') {
     return `LSP server '${name}': 'env' must be an object`;
