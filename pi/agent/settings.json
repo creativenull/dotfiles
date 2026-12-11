@@ -17,7 +17,7 @@
   ],
   "theme": "light/dark",
   "hideThinkingBlock": false,
-  "lastChangelogVersion": "1.9.0",
+  "lastChangelogVersion": "1.9.1",
   "enabledModels": [
     "openrouter/anthropic/claude-haiku-5.5",
     "openrouter/deepseek/deepseek-v4.1-flash",
@@ -27,5 +27,6 @@
     "openrouter/z-ai/glm-5.3",
     "openrouter/z-ai/glm-5.3-flash"
   ],
-  "tuiMode": "fullscreen"
+  "tuiMode": "fullscreen",
+  "radiusIntroShown": true
 }
