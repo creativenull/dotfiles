@@ -594,7 +594,11 @@ require("nvim-highlight-colors").setup({
 local function light_colorscheme()
   vim.api.nvim_set_option_value("background", "light", {})
   -- pcall(vim.cmd, "colorscheme github-monochrome-light")
-  pcall(vim.cmd, "colorscheme flume-opal")
+
+  require("flume").setup({
+    schema = "opal",
+    transparent = true,
+  })
 end
 
 local function set_custom_light_colorscheme()
