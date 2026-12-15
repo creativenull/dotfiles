@@ -23,7 +23,7 @@
     "openrouter/google/gemini-3.8-flash",
     "openrouter/moonshotai/kimi-k3.1-pro",
     "openrouter/z-ai/glm-5.3-flash",
-    "openrouter/~deepseek/deepseek-v4-flash-latest"
+    "openrouter/~deepseek/deepseek-flash-latest"
   ],
   "tuiMode": "fullscreen",
   "radiusIntroShown": true
