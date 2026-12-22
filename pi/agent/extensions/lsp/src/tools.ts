@@ -1,7 +1,8 @@
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import type { Diagnostic } from 'vscode-languageserver-protocol';
 import type { LspManager } from './lsp-manager.js';
-import type { DiagnosticsError, DiagnosticsResult } from './types.js';
+import type { DiagnosticsResult } from './types.js';
+import type { JsonValue } from '@earendil-works/pi-ai';
 import { basename, resolve } from 'node:path';
 import { Type } from 'typebox';
 import { DiagnosticSeverity } from 'vscode-languageserver-protocol';
@@ -87,6 +88,57 @@ function formatCode(diag: Diagnostic): string {
   return ` [${diag.code}]`;
 }
 
+const rangeSchema = Type.Object({
+  start: Type.Object({ line: Type.Number(), character: Type.Number() }),
+  end: Type.Object({ line: Type.Number(), character: Type.Number() }),
+});
+
+const diagnosticSchema = Type.Object({
+  severity: Type.Optional(Type.Number()),
+  message: Type.String(),
+  range: rangeSchema,
+  code: Type.Optional(Type.Union([Type.Number(), Type.String()])),
+  source: Type.Optional(Type.String()),
+});
+
+const lspDiagnosticsOutputSchema = Type.Union([
+  Type.Object({
+    server: Type.String(),
+    filePath: Type.String(),
+    diagnostics: Type.Array(diagnosticSchema),
+  }),
+  Type.Object({ error: Type.String() }),
+]);
+
+function toStructuredDiagnostics(result: DiagnosticsResult): JsonValue {
+  return {
+    server: result.server,
+    filePath: result.filePath,
+    diagnostics: result.diagnostics.map((diag): JsonValue => {
+      const entry: Record<string, JsonValue> = {
+        message: diag.message,
+        range: {
+          start: {
+            line: diag.range.start.line,
+            character: diag.range.start.character,
+          },
+          end: {
+            line: diag.range.end.line,
+            character: diag.range.end.character,
+          },
+        },
+      };
+      if (diag.severity !== undefined)
+        entry.severity = diag.severity;
+      if (diag.code !== undefined && diag.code !== null)
+        entry.code = diag.code;
+      if (diag.source !== undefined)
+        entry.source = diag.source;
+      return entry;
+    }),
+  };
+}
+
 export function registerLspTools(pi: ExtensionAPI, manager: LspManager): void {
   pi.registerTool({
     name: 'lsp_diagnostics',
@@ -107,23 +159,29 @@ export function registerLspTools(pi: ExtensionAPI, manager: LspManager): void {
           'Path to the file to check (absolute or relative to working directory)',
       }),
     }),
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+    outputSchema: lspDiagnosticsOutputSchema,
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const absolutePath = resolve(ctx.cwd, params.filePath);
-      const result = await manager.getDiagnosticsForFile(absolutePath);
+      const result = await manager.getDiagnosticsForFile(
+        absolutePath,
+        signal,
+      );
 
       if ('error' in result) {
         return {
-          content: [{ type: 'text', text: (result as DiagnosticsError).error }],
+          content: [{ type: 'text', text: result.error }],
+          structuredContent: { error: result.error },
           details: {},
           isError: true,
         };
       }
 
-      const diagResult = result as DiagnosticsResult;
+      const diagResult = result;
       const text = formatDiagnostics(diagResult);
 
       return {
         content: [{ type: 'text', text }],
+        structuredContent: toStructuredDiagnostics(diagResult),
         details: {
           server: diagResult.server,
           filePath: diagResult.filePath,

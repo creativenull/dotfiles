@@ -11,6 +11,7 @@ const STATUS_ID = 'lsp-status';
 
 export default function lspExtension(pi: ExtensionAPI): void {
   const manager = new LspManager();
+  let startupWidgetTimer: ReturnType<typeof setTimeout> | undefined;
 
   function updateStatus(ctx: ExtensionContext): void {
     const servers = manager.getAll();
@@ -81,8 +82,15 @@ export default function lspExtension(pi: ExtensionAPI): void {
 
     if (lines.length > 0) {
       ctx.ui.setWidget('lsp-startup', lines, { placement: 'aboveEditor' });
-      setTimeout(() => {
-        ctx.ui.setWidget('lsp-startup', undefined);
+      startupWidgetTimer = setTimeout(() => {
+        startupWidgetTimer = undefined;
+        try {
+          ctx.ui.setWidget('lsp-startup', undefined);
+        }
+        catch {
+          // ctx can go stale after session replacement or reload; the widget
+          // is torn down with the old session anyway.
+        }
       }, 5000);
     }
   }
@@ -100,6 +108,10 @@ export default function lspExtension(pi: ExtensionAPI): void {
   });
 
   pi.on('session_shutdown', async () => {
+    if (startupWidgetTimer) {
+      clearTimeout(startupWidgetTimer);
+      startupWidgetTimer = undefined;
+    }
     await manager.stopAll();
   });
 

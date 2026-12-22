@@ -16,10 +16,11 @@
     ]
   },
   "dependencies": {
+    "@earendil-works/pi-ai": "^1.11.0",
     "vscode-languageserver-protocol": "^3.18.7"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "^1.8.0",
+    "@earendil-works/pi-coding-agent": "^1.11.0",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.11",
     "@typescript-eslint/eslint-plugin": "^8.74.0",

@@ -8,6 +8,11 @@ export interface LspServerConfig {
   initializationOptions?: Record<string, unknown>
   disabled?: boolean
   /**
+   * Max time in ms to wait for the `initialize` handshake before giving up
+   * and killing the server process. Defaults to 10000.
+   */
+  initializeTimeoutMs?: number
+  /**
    * Name of another configured server that should answer this server's
    * `tsserver/request` notifications. Used for servers that depend on a
    * tsserver-backed server (e.g. `vue-language-server` hybrid mode).

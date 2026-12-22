@@ -19,6 +19,7 @@ function expandConfigEnv(config: LspServerConfig): LspServerConfig {
     extensions: config.extensions,
     disabled: config.disabled,
     forwardTsserverRequestsTo: config.forwardTsserverRequestsTo,
+    initializeTimeoutMs: config.initializeTimeoutMs,
   };
 
   if (config.env) {
@@ -101,6 +102,14 @@ export function validateLspServerConfig(
   }
   if (config.env !== undefined && typeof config.env !== 'object') {
     return `LSP server '${name}': 'env' must be an object`;
+  }
+  if (
+    config.initializeTimeoutMs !== undefined
+    && (typeof config.initializeTimeoutMs !== 'number'
+      || !Number.isFinite(config.initializeTimeoutMs)
+      || config.initializeTimeoutMs <= 0)
+  ) {
+    return `LSP server '${name}': 'initializeTimeoutMs' must be a positive number`;
   }
   return undefined;
 }

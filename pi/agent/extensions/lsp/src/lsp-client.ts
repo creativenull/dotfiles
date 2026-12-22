@@ -37,6 +37,8 @@ export class LspClient {
     string,
     Array<(diags: Diagnostic[]) => void>
   >();
+  /** Last stderr lines, kept so a crash can report why the server died. */
+  private stderrTail: string[] = [];
 
   /**
    * Set by the manager when this server's `tsserver/request` notifications
@@ -62,6 +64,27 @@ export class LspClient {
     this.proc = spawn(this.config.command, this.config.args ?? [], {
       env,
       stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    this.proc.on('error', (err) => {
+      if (this.status !== 'shutdown') {
+        this.status = 'error';
+        this.error = `Failed to start: ${err.message}`;
+      }
+    });
+
+    // Stream errors (e.g. EPIPE) must not surface as uncaught exceptions.
+    for (const stream of [this.proc.stdin, this.proc.stdout, this.proc.stderr]) {
+      stream?.on('error', () => {});
+    }
+
+    // Drain stderr so a chatty server can't fill the OS pipe buffer and
+    // deadlock; keep a tail for the crash message.
+    this.proc.stderr!.setEncoding('utf8');
+    this.proc.stderr!.on('data', (chunk: string) => {
+      this.stderrTail.push(chunk);
+      if (this.stderrTail.length > 20)
+        this.stderrTail.shift();
     });
 
     this.connection = createProtocolConnection(
@@ -98,7 +121,9 @@ export class LspClient {
     this.proc.on('exit', (code) => {
       if (this.status !== 'shutdown') {
         this.status = 'error';
-        this.error = `Process exited with code ${code}`;
+        const tail = this.stderrTail.join('').trimEnd();
+        this.error
+          = `Process exited with code ${code}${tail ? ` — last stderr: ${tail.slice(-500)}` : ''}`;
       }
     });
 
@@ -120,9 +145,50 @@ export class LspClient {
       initParams.initializationOptions = this.config.initializationOptions;
     }
 
-    await this.connection.sendRequest(InitializeRequest.type, initParams);
+    const timeoutMs = this.config.initializeTimeoutMs ?? 10_000;
+    try {
+      await this.withTimeout(
+        this.connection.sendRequest(InitializeRequest.type, initParams),
+        timeoutMs,
+        `LSP server '${this.name}' initialize`,
+      );
+    }
+    catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.status = 'error';
+      this.error = message;
+      // Let any queued write settle before the streams are destroyed.
+      await new Promise((resolve) => setImmediate(resolve));
+      this.connection.dispose();
+      if (!this.proc.killed)
+        this.proc.kill();
+      throw err;
+    }
     this.connection.sendNotification(InitializedNotification.type, {});
     this.status = 'ready';
+  }
+
+  private withTimeout<T>(
+    promise: Promise<T>,
+    timeoutMs: number,
+    label: string,
+  ): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`${label} timed out after ${timeoutMs}ms`)),
+        timeoutMs,
+      );
+      promise.then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+      );
+    });
   }
 
   async openDocument(
@@ -130,6 +196,8 @@ export class LspClient {
     languageId: string,
     text: string,
   ): Promise<void> {
+    if (!this.canWrite())
+      return;
     const version = 1;
     this.fileVersions.set(uri, version);
     this.fileContents.set(uri, text);
@@ -141,6 +209,8 @@ export class LspClient {
   }
 
   async changeDocument(uri: string, text: string): Promise<void> {
+    if (!this.canWrite())
+      return;
     const version = (this.fileVersions.get(uri) ?? 0) + 1;
     this.fileVersions.set(uri, version);
     this.fileContents.set(uri, text);
@@ -156,7 +226,7 @@ export class LspClient {
     this.fileVersions.delete(uri);
     this.fileContents.delete(uri);
 
-    if (this.status === 'ready') {
+    if (this.canWrite()) {
       this.connection.sendNotification(DidCloseTextDocumentNotification.type, {
         textDocument: { uri },
       });
@@ -170,18 +240,14 @@ export class LspClient {
   async waitForDiagnostics(
     uri: string,
     timeoutMs = 3000,
+    signal?: AbortSignal,
   ): Promise<Diagnostic[]> {
-    return new Promise<Diagnostic[]>((resolve) => {
+    return new Promise<Diagnostic[]>((resolve, reject) => {
       let settled = false;
       let timer: ReturnType<typeof setTimeout>;
       let callback: (diags: Diagnostic[]) => void;
 
-      const settle = (diags: Diagnostic[]): void => {
-        if (settled)
-          return;
-        settled = true;
-        clearTimeout(timer);
-
+      const cleanupWaiter = (): void => {
         const waiters = this.diagnosticWaiters.get(uri);
         if (waiters) {
           const idx = waiters.indexOf(callback);
@@ -190,12 +256,37 @@ export class LspClient {
           if (waiters.length === 0)
             this.diagnosticWaiters.delete(uri);
         }
+      };
 
+      const settle = (diags: Diagnostic[]): void => {
+        if (settled)
+          return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        cleanupWaiter();
         resolve(diags);
+      };
+
+      const onAbort = (): void => {
+        if (settled)
+          return;
+        settled = true;
+        clearTimeout(timer);
+        cleanupWaiter();
+        const err = new Error('Aborted while waiting for diagnostics');
+        err.name = 'AbortError';
+        reject(err);
       };
 
       callback = (diags: Diagnostic[]): void => settle(diags);
       timer = setTimeout(() => settle(this.getDiagnostics(uri)), timeoutMs);
+
+      if (signal?.aborted) {
+        onAbort();
+        return;
+      }
+      signal?.addEventListener('abort', onAbort, { once: true });
 
       if (!this.diagnosticWaiters.has(uri)) {
         this.diagnosticWaiters.set(uri, []);
@@ -209,6 +300,8 @@ export class LspClient {
   }
 
   async executeCommand(command: string, args?: unknown[]): Promise<unknown> {
+    if (!this.canWrite())
+      return undefined;
     return await this.connection.sendRequest(ExecuteCommandRequest.type, {
       command,
       arguments: args,
@@ -216,7 +309,19 @@ export class LspClient {
   }
 
   sendTsserverResponse(id: number, response: unknown): void {
+    if (!this.canWrite())
+      return;
     this.connection.sendNotification('tsserver/response', [id, response]);
+  }
+
+  /** True when the connection can still send messages to the server. */
+  private canWrite(): boolean {
+    return (
+      this.status !== 'shutdown'
+      && this.proc.stdin !== null
+      && !this.proc.stdin.destroyed
+      && this.proc.stdin.writable
+    );
   }
 
   getLastContent(uri: string): string | undefined {
@@ -227,18 +332,43 @@ export class LspClient {
     if (this.status === 'shutdown')
       return;
 
+    // Mark first so the process exit handler doesn't record a spurious error
+    // once we kill the process below.
+    this.status = 'shutdown';
+
+    const processAlive
+      = this.proc.exitCode === null && this.proc.signalCode === null;
+    if (processAlive) {
+      try {
+        await this.connection.sendRequest(ShutdownRequest.type);
+      }
+      catch {
+        // Server may have died mid-handshake; fall through to cleanup.
+      }
+
+      if (this.canWrite()) {
+        try {
+          this.connection.sendNotification(ExitNotification.type);
+          // The notification write is queued, not synchronous. Let it reach
+          // the wire before tearing the streams down, otherwise the queued
+          // write hits a destroyed stream (ERR_STREAM_DESTROYED) on the
+          // next tick.
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        catch {
+          // ignore
+        }
+      }
+    }
+
     try {
-      await this.connection.sendRequest(ShutdownRequest.type);
-      this.connection.sendNotification(ExitNotification.type);
+      this.connection.dispose();
     }
     catch {
       // ignore
     }
-
-    this.connection.dispose();
-    if (!this.proc.killed)
+    if (processAlive && !this.proc.killed)
       this.proc.kill();
-    this.status = 'shutdown';
   }
 
   private handleDiagnostics(uri: string, diagnostics: Diagnostic[]): void {

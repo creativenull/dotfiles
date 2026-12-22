@@ -198,6 +198,7 @@ export class LspManager {
 
   async getDiagnosticsForFile(
     filePath: string,
+    signal?: AbortSignal,
   ): Promise<DiagnosticsResult | DiagnosticsError> {
     const server = this.findServerForFile(filePath);
     if (!server) {
@@ -222,7 +223,7 @@ export class LspManager {
       const languageId = EXTENSION_TO_LANGUAGE[ext] ?? 'plaintext';
 
       if (!server.isFileOpen(uri)) {
-        const diagPromise = server.waitForDiagnostics(uri);
+        const diagPromise = server.waitForDiagnostics(uri, 3000, signal);
         await this.mirrorDocument(server, uri, languageId, text);
         await server.openDocument(uri, languageId, text);
         const diagnostics = await diagPromise;
@@ -231,7 +232,7 @@ export class LspManager {
 
       const lastContent = server.getLastContent(uri);
       if (lastContent !== text) {
-        const diagPromise = server.waitForDiagnostics(uri);
+        const diagPromise = server.waitForDiagnostics(uri, 3000, signal);
         await this.mirrorDocument(server, uri, languageId, text);
         await server.changeDocument(uri, text);
         const diagnostics = await diagPromise;
