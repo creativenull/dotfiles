@@ -19,9 +19,8 @@
   "hideThinkingBlock": false,
   "lastChangelogVersion": "1.11.0",
   "enabledModels": [
-    "openrouter/anthropic/claude-haiku-5.5",
-    "openrouter/google/gemini-3.8-flash",
-    "openrouter/moonshotai/kimi-k3.1-pro",
+    "openrouter/meta/muse-glimmer-1.5",
+    "openrouter/tencent/hy4.1-flash",
     "openrouter/z-ai/glm-5.3-flash",
     "openrouter/~deepseek/deepseek-flash-latest"
   ],
